@@ -1,6 +1,10 @@
 package client;
 
 import shared.BulletinBoard;
+
+import java.lang.reflect.Array;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
 import java.util.*;
@@ -13,12 +17,14 @@ public class ClientMain {
     private static final String DEFAULT_HOST = "localhost";
     private static final int DEFAULT_PORT = 1099;
     private static final String DEFAULT_MODE = "Interactive";
+    private static final String DEFAULT_ID = "client-1";
     private static final String SERVICE_NAME = "BulletinBoard";
 
     public static void main(String[] args) throws Exception {
         String mode = args.length > 0 ? args[0] : DEFAULT_MODE;
-        String host = args.length > 0 ? args[1] : DEFAULT_HOST;
-        int port = args.length > 1 ? Integer.parseInt(args[2]) : DEFAULT_PORT;
+        String id = args.length > 1 ? args[1] : DEFAULT_ID;
+        String host = args.length > 2 ? args[2] : DEFAULT_HOST;
+        int port = args.length > 3 ? Integer.parseInt(args[3]) : DEFAULT_PORT;
 
         Registry registry = LocateRegistry.getRegistry(host, port);
         BulletinBoard board = (BulletinBoard)registry.lookup(SERVICE_NAME);
@@ -26,8 +32,8 @@ public class ClientMain {
 
         if (Objects.equals(mode, "Interactive"))
             runInteractive(board, client);
-        else
-            runAuto(board, client);
+        else if (Objects.equals(mode, "Auto"))
+            runAuto(id, board, client);
     }
 
     private static void runInteractive(BulletinBoard board, ProtocolClient client) throws Exception {
@@ -113,8 +119,50 @@ public class ClientMain {
         }
     }
 
-    private static void runAuto(BulletinBoard board, ProtocolClient client) throws Exception {
+    private static void runAuto(String id, BulletinBoard board, ProtocolClient client) throws Exception {
+        Dictionary<String, ContactChannels> channels = new Hashtable<>();
+        channels = loadContacts(id, Path.of("src/client/channels.csv"));
+        List<String> contacts = Collections.list(channels.keys());
+        Random rnd = new Random();
 
+        while(true){
+            String contact = contacts.get(rnd.nextInt(0, contacts.size()));
+            client.send(channels.get(contact).sendChannel(), "test message");
+            System.out.println("Message sent");
+
+            for(String name : contacts){
+                String msg = client.receiveString(channels.get(name).receiveChannel());
+                System.out.println("Received: " + msg);
+            }
+            Thread.sleep(1000);
+        }
+    }
+
+    public static Dictionary<String, ContactChannels> loadContacts(String myId, Path csvFile) throws Exception {
+        Map<String, ChannelState> sendMap = new HashMap<>();
+        Map<String, ChannelState> receiveMap = new HashMap<>();
+
+        for (String line : Files.readAllLines(csvFile)) {
+            if (line.isBlank()) continue;
+            String[] parts = line.split(",");
+            String sender = parts[0];
+            String receiver = parts[1];
+            String token = parts[2];
+
+            if (sender.equals(myId)) {
+                // Outgoing channel: myId -> receiver
+                sendMap.put(receiver, ChannelState.fromSetupToken(token));
+            } else if (receiver.equals(myId)) {
+                // Incoming channel: sender -> myId
+                receiveMap.put(sender, ChannelState.fromSetupToken(token));
+            }
+        }
+
+        Dictionary<String, ContactChannels> contacts = new Hashtable<>();
+        for (String peerId : sendMap.keySet()) {
+            contacts.put(peerId, new ContactChannels(sendMap.get(peerId), receiveMap.get(peerId)));
+        }
+        return contacts;
     }
 
     private static void printHelp() {
