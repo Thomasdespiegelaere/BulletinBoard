@@ -128,11 +128,12 @@ public class ClientMain {
         while(true){
             String contact = contacts.get(rnd.nextInt(0, contacts.size()));
             client.send(channels.get(contact).sendChannel(), "test message");
-            System.out.println("Message sent");
+            System.out.println("Message sent to " + contact);
 
             for(String name : contacts){
                 String msg = client.receiveString(channels.get(name).receiveChannel());
-                System.out.println("Received: " + msg);
+                if (msg != null)
+                    System.out.println("Received: " + msg + " from " + name);
             }
             Thread.sleep(1000);
         }
