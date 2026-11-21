@@ -1,9 +1,13 @@
 package client;
 
 import shared.BulletinBoard;
+
+import java.lang.reflect.Array;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
-import java.util.Scanner;
+import java.util.*;
 
 /**
  * Interactive CLI entry point for a bulletin-board client.
@@ -12,22 +16,29 @@ import java.util.Scanner;
 public class ClientMain {
     private static final String DEFAULT_HOST = "localhost";
     private static final int DEFAULT_PORT = 1099;
+    private static final String DEFAULT_MODE = "Interactive";
+    private static final String DEFAULT_ID = "client-1";
     private static final String SERVICE_NAME = "BulletinBoard";
 
     public static void main(String[] args) throws Exception {
-        String host = args.length > 0 ? args[0] : DEFAULT_HOST;
-        int port = args.length > 1 ? Integer.parseInt(args[1]) : DEFAULT_PORT;
+        String mode = args.length > 0 ? args[0] : DEFAULT_MODE;
+        String id = args.length > 1 ? args[1] : DEFAULT_ID;
+        String host = args.length > 2 ? args[2] : DEFAULT_HOST;
+        int port = args.length > 3 ? Integer.parseInt(args[3]) : DEFAULT_PORT;
 
         Registry registry = LocateRegistry.getRegistry(host, port);
         BulletinBoard board = (BulletinBoard)registry.lookup(SERVICE_NAME);
         ProtocolClient client = new ProtocolClient(board);
 
-        runInteractive(board, client);
+        if (Objects.equals(mode, "Interactive"))
+            runInteractive(board, client);
+        else if (Objects.equals(mode, "Auto"))
+            runAuto(id, board, client);
     }
 
     private static void runInteractive(BulletinBoard board, ProtocolClient client) throws Exception {
         Scanner scanner = new Scanner(System.in);
-        ContactChannels activeContact = null; // TODO: update to handle multiple channels and not just one
+        Dictionary<String, ContactChannels> channels = new Hashtable<>();
 
         System.out.println("Connected to BulletinBoard (n = " + board.getBoardSize() + " cells).");
         printHelp();
@@ -42,49 +53,63 @@ public class ClientMain {
                 continue;
             }
 
-            String[] parts = line.split("\\s+", 2);
+            String[] parts = line.split("\\s+", 3);
             String cmd = parts[0].toLowerCase();
-            String arg = parts.length > 1 ? parts[1] : "";
+            String arg1 = parts.length > 1 ? parts[1] : "";
+            String arg2 = parts.length > 2 ? parts[2] : "";
 
             switch (cmd) {
                 case "new" -> {
-                    activeContact = ContactChannels.createInitial(board.getBoardSize());
-                    System.out.println("Created bidirectional channels: " + activeContact);
-                    System.out.println("Share this setup token with your peer:");
-                    System.out.println(activeContact.toPeerSetupToken());
+                    if(arg1.isEmpty()) {
+                        System.out.println("Usage: new <name>");
+                    }
+                    else {
+                        ContactChannels channel = ContactChannels.createInitial(board.getBoardSize());
+                        System.out.println("Created bidirectional channels: " + channel);
+                        System.out.println("Share this setup token with your peer:");
+                        System.out.println(channel.toPeerSetupToken());
+                        channels.put(arg1, channel);
+                    }
                 }
                 case "join" -> {
-                    if (arg.isEmpty()) {
-                        System.out.println("Usage: join <setup-token>");
+                    if (arg1.isEmpty() || arg2.isEmpty()) {
+                        System.out.println("Usage: join <name> <setup-token>");
                     } else {
-                        activeContact = ContactChannels.fromPeerSetupToken(arg);
-                        System.out.println("Joined contact: " + activeContact);
+                        ContactChannels channel = ContactChannels.fromPeerSetupToken(arg2);
+                        System.out.println("Joined contact: " + channel);
+                        channels.put(arg1, channel);
                     }
                 }
                 case "send" -> {
-                    if (activeContact == null) {
-                        System.out.println("No active contact. Run 'new' or 'join <token>' first.");
-                    } else if (arg.isEmpty()) {
-                        System.out.println("Usage: send <message>");
+                    if (channels == null) {
+                        System.out.println("No active contacts. Run 'new' or 'join' first.");
+                    } else if (arg1.isEmpty() || arg2.isEmpty()) {
+                        System.out.println("Usage: send <name> <message>");
                     } else {
-                        client.send(activeContact.sendChannel(), arg);
-                        System.out.println("Sent! Next send state: " + activeContact.sendChannel());
+                        client.send(channels.get(arg1).sendChannel(), arg2);
+                        System.out.println("Sent! Next send state: " + channels.get(arg1).sendChannel());
                     }
                 }
                 case "receive" -> {
-                    if (activeContact == null) {
-                        System.out.println("No active contact. Run 'new' or 'join <token>' first.");
+                    if (channels == null) {
+                        System.out.println("No active contacts. Run 'new' or 'join' first.");
                     } else {
-                        String msg = client.receiveString(activeContact.receiveChannel());
-                        if (msg == null) {
-                            System.out.println("No message available (null).");
-                        } else {
-                            System.out.println("Received: " + msg);
-                            System.out.println("Next receive state: " + activeContact.receiveChannel());
+                        if(arg1.isEmpty()){
+                            System.out.println("Usage: receive <name>");
+                        }
+                        else {
+                            String msg = client.receiveString(channels.get(arg1).receiveChannel());
+                            if (msg == null) {
+                                System.out.println("No message available (null).");
+                            } else {
+                                System.out.println("Received: " + msg);
+                                System.out.println("Next receive state: " + channels.get(arg1).receiveChannel());
+                            }
                         }
                     }
                 }
-                case "state" -> System.out.println(activeContact == null ? "No active contact." : activeContact);
+                case "state" -> System.out.println(channels == null ? "No active contacts." : channels);
+                case "list" -> channels.keys().asIterator().forEachRemaining(System.out::println);
                 case "help" -> printHelp();
                 case "quit", "exit" -> {
                     return;
@@ -94,14 +119,62 @@ public class ClientMain {
         }
     }
 
+    private static void runAuto(String id, BulletinBoard board, ProtocolClient client) throws Exception {
+        Dictionary<String, ContactChannels> channels = new Hashtable<>();
+        channels = loadContacts(id, Path.of("src/client/channels.csv"));
+        List<String> contacts = Collections.list(channels.keys());
+        Random rnd = new Random();
+
+        while(true){
+            String contact = contacts.get(rnd.nextInt(0, contacts.size()));
+            client.send(channels.get(contact).sendChannel(), "test message");
+            System.out.println("Message sent to " + contact);
+
+            for(String name : contacts){
+                String msg = client.receiveString(channels.get(name).receiveChannel());
+                if (msg != null)
+                    System.out.println("Received: " + msg + " from " + name);
+            }
+            Thread.sleep(1000);
+        }
+    }
+
+    public static Dictionary<String, ContactChannels> loadContacts(String myId, Path csvFile) throws Exception {
+        Map<String, ChannelState> sendMap = new HashMap<>();
+        Map<String, ChannelState> receiveMap = new HashMap<>();
+
+        for (String line : Files.readAllLines(csvFile)) {
+            if (line.isBlank()) continue;
+            String[] parts = line.split(",");
+            String sender = parts[0];
+            String receiver = parts[1];
+            String token = parts[2];
+
+            if (sender.equals(myId)) {
+                // Outgoing channel: myId -> receiver
+                sendMap.put(receiver, ChannelState.fromSetupToken(token));
+            } else if (receiver.equals(myId)) {
+                // Incoming channel: sender -> myId
+                receiveMap.put(sender, ChannelState.fromSetupToken(token));
+            }
+        }
+
+        Dictionary<String, ContactChannels> contacts = new Hashtable<>();
+        for (String peerId : sendMap.keySet()) {
+            contacts.put(peerId, new ContactChannels(sendMap.get(peerId), receiveMap.get(peerId)));
+        }
+        return contacts;
+    }
+
     private static void printHelp() {
         System.out.println("""
                 Commands:
-                  new            Create a bidirectional contact (prints setup token for peer)
-                  join <token>   Join a contact using the peer's setup token
-                  send <msg>     Send a message on the outgoing channel
-                  receive        Poll the incoming channel for the next message
-                  state          Show current send and receive channel states
-                  quit           Exit""");
+                  new <name>          Create a bidirectional contact (prints setup token for peer)
+                  join <name> <token> Join a contact using the peer's setup token
+                  send <name> <msg>   Send a message on the outgoing channel
+                  receive <name>      Poll the incoming channel for the next message
+                  state               Show current send and receive channel states
+                  list                Show list of all contacts
+                  quit                Exit""");
     }
 }
