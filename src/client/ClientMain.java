@@ -88,7 +88,7 @@ public class ClientMain {
                     }
                 }
                 case "send" -> {
-                    if (channels == null) {
+                    if (channels.isEmpty()) {
                         System.out.println("No active contacts. Run 'new' or 'join' first.");
                     } else if (arg1.isEmpty() || arg2.isEmpty()) {
                         System.out.println("Usage: send <name> <message>");
@@ -98,7 +98,7 @@ public class ClientMain {
                     }
                 }
                 case "receive" -> {
-                    if (channels == null) {
+                    if (channels.isEmpty()) {
                         System.out.println("No active contacts. Run 'new' or 'join' first.");
                     } else {
                         if(arg1.isEmpty()){
@@ -115,7 +115,7 @@ public class ClientMain {
                         }
                     }
                 }
-                case "state" -> System.out.println(channels == null ? "No active contacts." : channels);
+                case "state" -> System.out.println(channels.isEmpty() ? "No active contacts." : channels);
                 case "list" -> channels.keys().asIterator().forEachRemaining(System.out::println);
                 case "help" -> printHelp();
                 case "quit", "exit" -> {
@@ -127,7 +127,7 @@ public class ClientMain {
     }
 
     private static void runAuto(String id, BulletinBoard board, ProtocolClient client) throws Exception {
-        Dictionary<String, ContactChannels> channels = new Hashtable<>();
+        Dictionary<String, ContactChannels> channels;
         channels = loadContacts(id, Path.of("src/client/channels.csv"));
         List<String> contacts = Collections.list(channels.keys());
         Random rnd = new Random();
