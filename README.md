@@ -65,6 +65,69 @@ Wanneer er grotere groepen zouden bestaan kan dit wel aanzienlijk performantie v
 
 ### Redundancy
 
+## Docker setup mix network
+
+You can build one single Docker image for the whole project and override the command: per container in docker-compose.yml.
+
+1. Dockerfile (project root)
+   ````
+   FROM eclipse-temurin:21-jdk
+   WORKDIR /app
+   COPY src ./src
+   RUN mkdir -p out && javac -d out src/shared/*.java src/server/*.java src/mix/*.java src/client/*.java
+   ````
+2. docker-compose.yml (project root)
+
+Key points for Java RMI inside Docker:
+
+* Always pass ``-Djava.rmi.server.hostname=<service-name>`` to server and every ``mix-*`` container so RMI stubs advertise the Docker DNS hostname instead of a container-internal IP.
+* Pass a fixed objectPort (4th arg of MixMain, e.g. 1201) so RMI doesn't bind random ports.
+* Use depends_on (and a small startup delay or retry on clients) so server and mix-1..3 bind their registries before client-1..20 look up their public keys.
+* Mount ``src/client/channels.csv`` read-only into every client container so runAuto finds it at ``src/client/channels.csv``.
+
+````
+# yaml file
+services:
+  server:
+    build: .
+    hostname: server
+    command: >
+      java -Djava.rmi.server.hostname=server -cp out server.ServerMain 1099 100
+    
+  mix-1:
+    build: .
+    hostname: mix-1
+    depends_on: [server]
+    command: >
+      java -Djava.rmi.server.hostname=mix-1 -cp out mix.MixMain mix-1 1101 200 1201
+    
+  mix-2:
+    build: .
+    hostname: mix-2
+    depends_on: [server]
+    command: >
+      java -Djava.rmi.server.hostname=mix-2 -cp out mix.MixMain mix-2 1102 200 1202
+    
+  mix-3:
+    build: .
+    hostname: mix-3
+    depends_on: [server]
+    command: >
+      java -Djava.rmi.server.hostname=mix-3 -cp out mix.MixMain mix-3 1103 200 1203
+    
+  client-1:
+    build: .
+    depends_on: [server, mix-1, mix-2, mix-3]
+    volumes:
+      - ./src/client/channels.csv:/app/src/client/channels.csv:ro
+    command: >
+      sh -c "sleep 3 && java -cp out client.ClientMain Auto client-1 
+        server 1099 mix-1:1101,mix-2:1102,mix-3:1103"
+  # Repeat client-2 .. client-20 (changing only the client-N ID)
+````
+3. Startup Checklist
+   1. Run SetupGenerator once on your host to generate src/client/channels.csv for all 20 clients (with boardSize = 100 matching ServerMain).
+   2. Run docker compose up --build.
 
 ## ideeën
 - Twee id's en tags doorsturen per bericht om zo een gedropped bericht

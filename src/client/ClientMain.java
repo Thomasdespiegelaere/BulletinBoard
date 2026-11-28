@@ -25,9 +25,16 @@ public class ClientMain {
         String id = args.length > 1 ? args[1] : DEFAULT_ID;
         String host = args.length > 2 ? args[2] : DEFAULT_HOST;
         int port = args.length > 3 ? Integer.parseInt(args[3]) : DEFAULT_PORT;
+        String mixNodes = args.length > 4 ? args[4] : "";
 
-        Registry registry = LocateRegistry.getRegistry(host, port);
-        BulletinBoard board = (BulletinBoard)registry.lookup(SERVICE_NAME);
+        BulletinBoard board;
+        if (!mixNodes.isBlank()) {
+            board = new MixBulletinBoardProxy(host, port, mixNodes);
+            System.out.println("Routing traffic through mix network: " + mixNodes);
+        } else {
+            Registry registry = LocateRegistry.getRegistry(host, port);
+            board = (BulletinBoard) registry.lookup(SERVICE_NAME);
+        }
         ProtocolClient client = new ProtocolClient(board);
 
         if (Objects.equals(mode, "Interactive"))
