@@ -2,16 +2,19 @@ package client;
 
 import shared.BulletinBoard;
 
-import java.lang.reflect.Array;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.*;
 
 /**
- * Interactive CLI entry point for a bulletin-board client.
- * Usage: java client.ClientMain [host] [port]
+ * CLI entry point for a bulletin-board client (Interactive chat or Auto mode).
+ * Usage: java -cp out client.ClientMain [Interactive|Auto] [id] [host] [port] [mixNodes]
  */
 public class ClientMain {
     private static final String DEFAULT_HOST = "localhost";
@@ -19,6 +22,17 @@ public class ClientMain {
     private static final String DEFAULT_MODE = "Interactive";
     private static final String DEFAULT_ID = "client-1";
     private static final String SERVICE_NAME = "BulletinBoard";
+    private static final long POLL_INTERVAL_MS = 1500;
+    private static final DateTimeFormatter CHAT_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    private record ChatEntry(String sender, String text, long timestamp) {
+        String formatted() {
+            String time = Instant.ofEpochMilli(timestamp)
+                    .atZone(ZoneId.systemDefault())
+                    .format(CHAT_TIME);
+            return "[" + time + "] " + sender + ": " + text;
+        }
+    }
 
     public static void main(String[] args) throws Exception {
         String mode = args.length > 0 ? args[0] : DEFAULT_MODE;
@@ -45,7 +59,7 @@ public class ClientMain {
 
     private static void runInteractive(BulletinBoard board, ProtocolClient client) throws Exception {
         Scanner scanner = new Scanner(System.in);
-        Dictionary<String, ContactChannels> channels = new Hashtable<>();
+        Map<String, ContactChannels> channels = new HashMap<>();
 
         System.out.println("Connected to BulletinBoard (n = " + board.getBoardSize() + " cells).");
         printHelp();
@@ -67,15 +81,13 @@ public class ClientMain {
 
             switch (cmd) {
                 case "new" -> {
-                    if(arg1.isEmpty()) {
+                    if (arg1.isEmpty()) {
                         System.out.println("Usage: new <name>");
-                    }
-                    else {
+                    } else {
                         ContactChannels channel = ContactChannels.createInitial(board.getBoardSize());
-                        System.out.println("Created bidirectional channels: " + channel);
-                        System.out.println("Share this setup token with your peer:");
-                        System.out.println(channel.toPeerSetupToken());
                         channels.put(arg1, channel);
+                        System.out.println("Created contact '" + arg1 + "'. Share this setup token with your peer:");
+                        System.out.println(channel.toPeerSetupToken());
                     }
                 }
                 case "join" -> {
@@ -83,46 +95,97 @@ public class ClientMain {
                         System.out.println("Usage: join <name> <setup-token>");
                     } else {
                         ContactChannels channel = ContactChannels.fromPeerSetupToken(arg2);
-                        System.out.println("Joined contact: " + channel);
                         channels.put(arg1, channel);
+                        System.out.println("Joined contact '" + arg1 + "'. Type 'chat " + arg1 + "' to start messaging.");
                     }
                 }
-                case "send" -> {
-                    if (channels == null) {
-                        System.out.println("No active contacts. Run 'new' or 'join' first.");
-                    } else if (arg1.isEmpty() || arg2.isEmpty()) {
-                        System.out.println("Usage: send <name> <message>");
+                case "chat" -> {
+                    if (arg1.isEmpty()) {
+                        System.out.println("Usage: chat <name>");
+                    } else if (!channels.containsKey(arg1)) {
+                        System.out.println("Unknown contact '" + arg1 + "'. Run 'new' or 'join' first.");
                     } else {
-                        client.send(channels.get(arg1).sendChannel(), arg2);
-                        System.out.println("Sent! Next send state: " + channels.get(arg1).sendChannel());
+                        openChat(arg1, channels.get(arg1), client, scanner);
                     }
                 }
-                case "receive" -> {
-                    if (channels == null) {
-                        System.out.println("No active contacts. Run 'new' or 'join' first.");
+                case "list" -> {
+                    if (channels.isEmpty()) {
+                        System.out.println("No contacts yet. Run 'new <name>' or 'join <name> <token>'.");
                     } else {
-                        if(arg1.isEmpty()){
-                            System.out.println("Usage: receive <name>");
-                        }
-                        else {
-                            ProtocolClient.ReceivedMessage msg = client.receive(channels.get(arg1).receiveChannel());
-                            if (msg == null) {
-                                System.out.println("No message available (null).");
-                            } else {
-                                System.out.println("[" + msg.formattedTime() + "] " + msg.text());
-                                System.out.println("Next receive state: " + channels.get(arg1).receiveChannel());
-                            }
-                        }
+                        channels.keySet().stream().sorted().forEach(name -> System.out.println("  - " + name));
                     }
                 }
-                case "state" -> System.out.println(channels == null ? "No active contacts." : channels);
-                case "list" -> channels.keys().asIterator().forEachRemaining(System.out::println);
+                case "state" -> System.out.println(channels.isEmpty() ? "No active contacts." : channels);
                 case "help" -> printHelp();
                 case "quit", "exit" -> {
                     return;
                 }
                 default -> System.out.println("Unknown command. Type 'help' for commands.");
             }
+        }
+    }
+
+    private static void openChat(
+            String name,
+            ContactChannels contact,
+            ProtocolClient client,
+            Scanner scanner) throws Exception {
+        System.out.println("--- Chat with " + name + " (type '/back' to return) ---");
+
+        ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "chat-poller-" + name);
+            t.setDaemon(true);
+            return t;
+        });
+
+        poller.scheduleWithFixedDelay(
+                () -> pollChat(name, contact.receiveChannel(), client),
+                0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS
+        );
+
+        try {
+            while (true) {
+                System.out.print("[" + name + "] > ");
+                if (!scanner.hasNextLine()) {
+                    return;
+                }
+                String line = scanner.nextLine().trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+                if (line.equalsIgnoreCase("/back") || line.equalsIgnoreCase("/exit")) {
+                    System.out.println("--- Left chat with " + name + " ---");
+                    return;
+                }
+                if (line.equalsIgnoreCase("/state")) {
+                    System.out.println(contact);
+                    continue;
+                }
+
+                long sentAt = System.currentTimeMillis();
+                client.send(contact.sendChannel(), line);
+                ChatEntry entry = new ChatEntry("You", line, sentAt);
+                System.out.println(entry.formatted());
+            }
+        } finally {
+            poller.shutdownNow();
+        }
+    }
+
+    private static void pollChat(
+            String name,
+            ChannelState receiveChannel,
+            ProtocolClient client) {
+        try {
+            ProtocolClient.ReceivedMessage msg;
+            while ((msg = client.receive(receiveChannel)) != null) {
+                ChatEntry entry = new ChatEntry(name, msg.text(), msg.timestamp());
+                System.out.println("\r" + entry.formatted());
+                System.out.print("[" + name + "] > ");
+                System.out.flush();
+            }
+        } catch (Exception e) {
+            // Ignore transient polling errors so the chat poller keeps running
         }
     }
 
@@ -178,10 +241,9 @@ public class ClientMain {
                 Commands:
                   new <name>          Create a bidirectional contact (prints setup token for peer)
                   join <name> <token> Join a contact using the peer's setup token
-                  send <name> <msg>   Send a message on the outgoing channel
-                  receive <name>      Poll the incoming channel for the next message
+                  chat <name>         Open an interactive chat with a contact
+                  list                Show all contacts
                   state               Show current send and receive channel states
-                  list                Show list of all contacts
                   quit                Exit""");
     }
 }
