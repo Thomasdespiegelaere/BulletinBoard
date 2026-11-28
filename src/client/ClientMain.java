@@ -127,7 +127,7 @@ public class ClientMain {
     }
 
     private static void runAuto(String id, BulletinBoard board, ProtocolClient client) throws Exception {
-        Dictionary<String, ContactChannels> channels = new Hashtable<>();
+        Dictionary<String, ContactChannels> channels;
         channels = loadContacts(id, Path.of("src/client/channels.csv"));
         List<String> contacts = Collections.list(channels.keys());
         Random rnd = new Random();
