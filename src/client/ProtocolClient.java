@@ -17,9 +17,13 @@ public class ProtocolClient {
 
     private final BulletinBoard board;
 
-    public record ReceivedMessage(byte[] content, long timestamp) {
+    public record ReceivedMessage(byte[] content, long timestamp, String groupId) {
         public String text() {
             return new String(content, StandardCharsets.UTF_8);
+        }
+
+        public boolean isGroupMessage() {
+            return groupId != null && !groupId.isEmpty();
         }
 
         public String formattedTime() {
@@ -43,17 +47,21 @@ public class ProtocolClient {
      *   K_AB := KDF(K_AB)
      */
     public void send(ChannelState state, String message) throws RemoteException {
-        send(state, message.getBytes(StandardCharsets.UTF_8));
+        send(state, message, "");
     }
 
-    public void send(ChannelState state, byte[] message) throws RemoteException {
+    public void send(ChannelState state, String message, String groupId) throws RemoteException {
+        send(state, message.getBytes(StandardCharsets.UTF_8), groupId);
+    }
+
+    public void send(ChannelState state, byte[] message, String groupId) throws RemoteException {
         int boardSize = board.getBoardSize();
 
         int nextIndex = CryptoUtils.randomIndex(boardSize);
         byte[] nextTag = CryptoUtils.randomTag();
 
         long timestamp = System.currentTimeMillis();
-        byte[] payload = CryptoUtils.packPayload(message, nextIndex, nextTag, timestamp);
+        byte[] payload = CryptoUtils.packPayload(message, nextIndex, nextTag, timestamp, groupId);
         byte[] ciphertext = CryptoUtils.encrypt(state.getKey(), payload);
         byte[] hashedTag = CryptoUtils.hash(state.getTag());
 
@@ -90,6 +98,6 @@ public class ProtocolClient {
 
         SecretKey nextKey = CryptoUtils.kdf(state.getKey());
         state.advance(nextKey, payload.nextIndex(), payload.nextTag());
-        return new ReceivedMessage(payload.message(), payload.timestamp());
+        return new ReceivedMessage(payload.message(), payload.timestamp(), payload.groupId());
     }
 }

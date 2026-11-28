@@ -3,8 +3,11 @@
 ## todo
 - [x] personen lijst toevoegen
 - [x] auto en interactive client
-- [ ] 2 tags en id's, timestamp
-- [ ] uitbreidingen group chat, denial of service
+- [x] timestamp
+- [x] group chat
+- [ ] meerdere server partities
+- [ ] 2 tags en id's
+- [ ] denial of service
 
 ## Onderzoek
 
