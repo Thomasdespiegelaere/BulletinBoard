@@ -1,9 +1,13 @@
 package server;
 
 import shared.BulletinBoard;
+import shared.EncryptedBulletinBoard;
+import shared.OnionCrypto;
 
+import java.nio.ByteBuffer;
 import java.rmi.RemoteException;
 import java.rmi.server.UnicastRemoteObject;
+import java.security.KeyPair;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -18,11 +22,12 @@ import java.util.List;
  * The server is "honest but curious": it stores opaque encrypted payloads
  * indexed by hashed tags and cannot link reads/writes to users or read contents.
  */
-public class BulletinBoardServer extends UnicastRemoteObject implements BulletinBoard {
+public class BulletinBoardServer extends UnicastRemoteObject implements BulletinBoard, EncryptedBulletinBoard {
     private static final String HASH_ALGORITHM = "SHA-256";
 
     private final int boardSize;
     private final List<List<CellEntry>> cells;
+    private final KeyPair keyPair;
 
     private static final class CellEntry {
         final byte[] value;
@@ -35,11 +40,16 @@ public class BulletinBoardServer extends UnicastRemoteObject implements Bulletin
     }
 
     public BulletinBoardServer(int boardSize) throws RemoteException {
-        super();
+        this(boardSize, 0);
+    }
+
+    public BulletinBoardServer(int boardSize, int objectPort) throws RemoteException {
+        super(objectPort);
         if (boardSize <= 0) {
             throw new IllegalArgumentException("Board size must be positive");
         }
         this.boardSize = boardSize;
+        this.keyPair = OnionCrypto.generateRsaKeyPair();
         this.cells = new ArrayList<>(boardSize);
         for (int i = 0; i < boardSize; i++) {
             this.cells.add(new ArrayList<>());
@@ -99,6 +109,44 @@ public class BulletinBoardServer extends UnicastRemoteObject implements Bulletin
     @Override
     public int getBoardSize() throws RemoteException {
         return boardSize;
+    }
+
+    @Override
+    public byte[] getPublicKey() throws RemoteException {
+        return keyPair.getPublic().getEncoded();
+    }
+
+    @Override
+    public byte[] handleEncryptedRequest(byte[] paddedPacket) throws RemoteException {
+        byte[] raw = OnionCrypto.unpad(paddedPacket);
+        OnionCrypto.UnsealedPacket unsealed = OnionCrypto.unsealForNode(keyPair.getPrivate(), raw);
+
+        ByteBuffer buf = ByteBuffer.wrap(unsealed.plaintext());
+        byte op = buf.get();
+        int index = buf.getInt();
+        byte[] replyPayload;
+
+        if (op == OnionCrypto.OP_ADD) {
+            int valLen = buf.getInt();
+            byte[] value = new byte[valLen];
+            buf.get(value);
+            int tagLen = buf.getInt();
+            byte[] hashedTag = new byte[tagLen];
+            buf.get(hashedTag);
+            add(index, value, hashedTag);
+            replyPayload = OnionCrypto.encodeReply(null);
+        } else if (op == OnionCrypto.OP_GET) {
+            int preimageLen = buf.getInt();
+            byte[] preimage = new byte[preimageLen];
+            buf.get(preimage);
+            byte[] value = get(index, preimage);
+            replyPayload = OnionCrypto.encodeReply(value);
+        } else {
+            throw new IllegalArgumentException("Unknown encrypted request op: " + op);
+        }
+
+        byte[] encryptedReply = OnionCrypto.encryptSymmetric(unsealed.replyKey(), replyPayload);
+        return OnionCrypto.pad(encryptedReply, OnionCrypto.REPLY_SIZE);
     }
 
     /**
