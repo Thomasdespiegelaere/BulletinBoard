@@ -105,11 +105,11 @@ public class ClientMain {
                             System.out.println("Usage: receive <name>");
                         }
                         else {
-                            String msg = client.receiveString(channels.get(arg1).receiveChannel());
+                            ProtocolClient.ReceivedMessage msg = client.receive(channels.get(arg1).receiveChannel());
                             if (msg == null) {
                                 System.out.println("No message available (null).");
                             } else {
-                                System.out.println("Received: " + msg);
+                                System.out.println("[" + msg.formattedTime() + "] " + msg.text());
                                 System.out.println("Next receive state: " + channels.get(arg1).receiveChannel());
                             }
                         }
@@ -138,9 +138,9 @@ public class ClientMain {
             System.out.println("Message sent to " + contact);
 
             for(String name : contacts){
-                String msg = client.receiveString(channels.get(name).receiveChannel());
+                ProtocolClient.ReceivedMessage msg = client.receive(channels.get(name).receiveChannel());
                 if (msg != null)
-                    System.out.println("Received: " + msg + " from " + name);
+                    System.out.println("[" + msg.formattedTime() + "] " + msg.text() + " from " + name);
             }
             Thread.sleep(1000);
         }

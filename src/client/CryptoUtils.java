@@ -148,11 +148,12 @@ public final class CryptoUtils {
     }
 
     /**
-     * Unambiguously encodes (m || idx' || tag') into a byte array.
-     * Format: [4-byte idx'][4-byte tagLen][tag'][message].
+     * Unambiguously encodes (timestamp || m || idx' || tag') into a byte array.
+     * Format: [8-byte timestamp][4-byte idx'][4-byte tagLen][tag'][message].
      */
-    public static byte[] packPayload(byte[] message, int nextIndex, byte[] nextTag) {
-        ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES + Integer.BYTES + nextTag.length + message.length);
+    public static byte[] packPayload(byte[] message, int nextIndex, byte[] nextTag, long timestamp) {
+        ByteBuffer buffer = ByteBuffer.allocate(Long.BYTES + Integer.BYTES + Integer.BYTES + nextTag.length + message.length);
+        buffer.putLong(timestamp);
         buffer.putInt(nextIndex);
         buffer.putInt(nextTag.length);
         buffer.put(nextTag);
@@ -161,14 +162,15 @@ public final class CryptoUtils {
     }
 
     /**
-     * Unpacks (m || idx' || tag') from bytes produced by packPayload.
+     * Unpacks (timestamp || m || idx' || tag') from bytes produced by packPayload.
      * Returns null if malformed.
      */
     public static Payload unpackPayload(byte[] data) {
-        if (data == null || data.length < Integer.BYTES * 2) {
+        if (data == null || data.length < Long.BYTES + Integer.BYTES * 2) {
             return null;
         }
         ByteBuffer buffer = ByteBuffer.wrap(data);
+        long timestamp = buffer.getLong();
         int nextIndex = buffer.getInt();
         int tagLength = buffer.getInt();
         if (tagLength < 0 || tagLength > buffer.remaining()) {
@@ -178,9 +180,9 @@ public final class CryptoUtils {
         buffer.get(nextTag);
         byte[] message = new byte[buffer.remaining()];
         buffer.get(message);
-        return new Payload(message, nextIndex, nextTag);
+        return new Payload(timestamp, message, nextIndex, nextTag);
     }
 
-    public record Payload(byte[] message, int nextIndex, byte[] nextTag) {
+    public record Payload(long timestamp, byte[] message, int nextIndex, byte[] nextTag) {
     }
 }

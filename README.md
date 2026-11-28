@@ -37,7 +37,7 @@ In dit voorbeeld wordt er maar één mix gebruikt normaal zijn dit er meerdere a
 
 Voor het implementeren van de groupchat hadden we enkele ideeën. Het eerste idee was om het
 aantal mensen die in de groupchat zitten mee te geven aan de server een cell zou dan dit 
-bevatten: <code>{m || idx || tag}<sub>AB</sub> || aantal</code> Wanneer een gebruiker dan de id met
+bevatten: <code>{m || idx || tag}<sub>AB</sub> || aantal}</code> Wanneer een gebruiker dan de id met
 corresponderende tag zou opvragen, zal er één van het aantal worden afgetrokken. Wanneer
 iedereen dan het bericht heeft opgehaald kan het bericht worden verwijderd. 
 Dit heeft het probleem dat het de groep grootte lekt aan de server wat niet mag aangezien
