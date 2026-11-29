@@ -1,0 +1,227 @@
+# =============================================================================
+# Herbruikbare sjablonen (YAML anchors) om duplicatie te vermijden
+# =============================================================================
+x-common: &common
+  image: bulletinboard:latest
+  build: .
+  networks:
+    - bb-net
+
+x-bb-server: &bb-server
+  <<: *common
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/1099"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+    start_period: 2s
+
+x-mix-node: &mix-node
+  <<: *common
+  depends_on:
+    server-1:
+      condition: service_healthy
+
+x-auto-client: &auto-client
+  <<: *common
+  restart: on-failure
+  depends_on:
+    server-1:
+      condition: service_healthy
+    mix-1:
+      condition: service_healthy
+    mix-2:
+      condition: service_healthy
+    mix-3:
+      condition: service_healthy
+  volumes:
+    - ./src/client/channels.csv:/app/src/client/channels.csv:ro
+  environment:
+    BB_HOST: server-1
+    BB_PORT: "1099"
+    MIX_NODES: "mix-1:1101,mix-2:1102,mix-3:1103"
+
+# =============================================================================
+# Services
+# =============================================================================
+services:
+  # --- Bulletin Board server(s) ---
+  # Momenteel 1 partitie. Voor 3+ partities voeg je hier later eenvoudig
+  # server-2 en server-3 toe op basis van <<: *bb-server.
+  server-1:
+    <<: *bb-server
+    hostname: server-1
+    command:
+      - java
+      - -Djava.rmi.server.hostname=server-1
+      - -cp
+      - out
+      - server.ServerMain
+      - "1099"
+      - "${BOARD_SIZE:-100}"
+
+  # --- Mix network nodes (Poisson mix) ---
+  mix-1:
+    <<: *mix-node
+    hostname: mix-1
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/1101"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 2s
+    command:
+      - java
+      - -Djava.rmi.server.hostname=mix-1
+      - -cp
+      - out
+      - mix.MixMain
+      - mix-1
+      - "1101"
+      - "${MIX_DELAY_MS:-200}"
+      - "1201"
+
+  mix-2:
+    <<: *mix-node
+    hostname: mix-2
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/1102"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 2s
+    command:
+      - java
+      - -Djava.rmi.server.hostname=mix-2
+      - -cp
+      - out
+      - mix.MixMain
+      - mix-2
+      - "1102"
+      - "${MIX_DELAY_MS:-200}"
+      - "1202"
+
+  mix-3:
+    <<: *mix-node
+    hostname: mix-3
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/1103"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 2s
+    command:
+      - java
+      - -Djava.rmi.server.hostname=mix-3
+      - -cp
+      - out
+      - mix.MixMain
+      - mix-3
+      - "1103"
+      - "${MIX_DELAY_MS:-200}"
+      - "1203"
+
+  # --- 20 geautomatiseerde clients (cover traffic) ---
+  client-1:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-1 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-2:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-2 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-3:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-3 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-4:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-4 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-5:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-5 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-6:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-6 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-7:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-7 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-8:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-8 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-9:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-9 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-10:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-10 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-11:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-11 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-12:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-12 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-13:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-13 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-14:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-14 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-15:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-15 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-16:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-16 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-17:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-17 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-18:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-18 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-19:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-19 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  client-20:
+    <<: *auto-client
+    command: ["sh", "-c", "sleep 2 && exec java -cp out client.ClientMain Auto client-20 $$BB_HOST $$BB_PORT $$MIX_NODES"]
+
+  # --- Interactieve demo-client (on-demand starten via: docker compose run --rm manual-client) ---
+  manual-client:
+    <<: *common
+    profiles: ["manual"]
+    stdin_open: true
+    tty: true
+    command:
+      - java
+      - -cp
+      - out
+      - client.ClientMain
+      - Interactive
+      - manual
+      - server-1
+      - "1099"
+      - "mix-1:1101,mix-2:1102,mix-3:1103"
+
+# =============================================================================
+# Intern Docker-netwerk (zorgt voor DNS-resolutie op servicenaam)
+# =============================================================================
+networks:
+  bb-net:
+    driver: bridge
