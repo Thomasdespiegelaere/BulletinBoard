@@ -21,12 +21,20 @@ x-mix-node: &mix-node
   depends_on:
     server-1:
       condition: service_healthy
+    server-2:
+      condition: service_healthy
+    server-3:
+      condition: service_healthy
 
 x-auto-client: &auto-client
   <<: *common
   restart: on-failure
   depends_on:
     server-1:
+      condition: service_healthy
+    server-2:
+      condition: service_healthy
+    server-3:
       condition: service_healthy
     mix-1:
       condition: service_healthy
@@ -37,7 +45,7 @@ x-auto-client: &auto-client
   volumes:
     - ./src/client/channels.csv:/app/src/client/channels.csv:ro
   environment:
-    BB_HOST: server-1
+    BB_HOST: "server-1:1099,server-2:1099,server-3:1099"
     BB_PORT: "1099"
     MIX_NODES: "mix-1:1101,mix-2:1102,mix-3:1103"
 
@@ -45,15 +53,37 @@ x-auto-client: &auto-client
 # Services
 # =============================================================================
 services:
-  # --- Bulletin Board server(s) ---
-  # Momenteel 1 partitie. Voor 3+ partities voeg je hier later eenvoudig
-  # server-2 en server-3 toe op basis van <<: *bb-server.
+  # --- Bulletin Board servers (3 partities, elk BOARD_SIZE cellen) ---
   server-1:
     <<: *bb-server
     hostname: server-1
     command:
       - java
       - -Djava.rmi.server.hostname=server-1
+      - -cp
+      - out
+      - server.ServerMain
+      - "1099"
+      - "${BOARD_SIZE:-100}"
+
+  server-2:
+    <<: *bb-server
+    hostname: server-2
+    command:
+      - java
+      - -Djava.rmi.server.hostname=server-2
+      - -cp
+      - out
+      - server.ServerMain
+      - "1099"
+      - "${BOARD_SIZE:-100}"
+
+  server-3:
+    <<: *bb-server
+    hostname: server-3
+    command:
+      - java
+      - -Djava.rmi.server.hostname=server-3
       - -cp
       - out
       - server.ServerMain
@@ -215,7 +245,7 @@ services:
       - client.ClientMain
       - Interactive
       - manual
-      - server-1
+      - "server-1:1099,server-2:1099,server-3:1099"
       - "1099"
       - "mix-1:1101,mix-2:1102,mix-3:1103"
 

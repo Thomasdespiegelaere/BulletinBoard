@@ -44,10 +44,12 @@ public class ClientMain {
         int port = args.length > 3 ? Integer.parseInt(args[3]) : DEFAULT_PORT;
         String mixNodes = args.length > 4 ? args[4] : "";
 
+        String serversCsv = host.contains(":") ? host : (host + ":" + port);
+
         BulletinBoard board;
         if (!mixNodes.isBlank()) {
-            board = new MixBulletinBoardProxy(host, port, mixNodes);
-            System.out.println("Routing traffic through mix network: " + mixNodes);
+            board = new MixBulletinBoardProxy(serversCsv, mixNodes);
+            System.out.println("Routing traffic to partitions [" + serversCsv + "] through mix network: " + mixNodes);
         } else {
             Registry registry = LocateRegistry.getRegistry(host, port);
             board = (BulletinBoard) registry.lookup(SERVICE_NAME);
