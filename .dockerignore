@@ -1,0 +1,10 @@
+.git
+.gitignore
+.idea
+*.iml
+out
+README.md
+Dockerfile
+docker-compose.yml
+.dockerignore
+src/client/channels.csv
