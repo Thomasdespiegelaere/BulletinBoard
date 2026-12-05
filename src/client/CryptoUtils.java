@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.HexFormat;
 
 /**
  * Cryptographic primitives using standard Java JCA/JCE:
@@ -148,39 +149,58 @@ public final class CryptoUtils {
     }
 
     /**
-     * Unambiguously encodes (m || idx' || tag') into a byte array.
-     * Format: [4-byte idx'][4-byte tagLen][tag'][message].
+     * Generates a random SHA-256 hex hash to identify a group chat.
      */
-    public static byte[] packPayload(byte[] message, int nextIndex, byte[] nextTag) {
-        ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES + Integer.BYTES + nextTag.length + message.length);
+    public static String generateGroupId() {
+        return HexFormat.of().formatHex(hash(randomTag()));
+    }
+
+    /**
+     * Unambiguously encodes (timestamp || groupId || m || idx' || tag') into a byte array.
+     * Format: [8-byte timestamp][4-byte idx'][4-byte tagLen][tag'][4-byte groupIdLen][groupId][message].
+     */
+    public static byte[] packPayload(byte[] message, int nextIndex, byte[] nextTag, long timestamp, String groupId) {
+        byte[] groupBytes = (groupId == null ? "" : groupId).getBytes(StandardCharsets.UTF_8);
+        ByteBuffer buffer = ByteBuffer.allocate(
+                Long.BYTES + Integer.BYTES * 3 + nextTag.length + groupBytes.length + message.length);
+        buffer.putLong(timestamp);
         buffer.putInt(nextIndex);
         buffer.putInt(nextTag.length);
         buffer.put(nextTag);
+        buffer.putInt(groupBytes.length);
+        buffer.put(groupBytes);
         buffer.put(message);
         return buffer.array();
     }
 
     /**
-     * Unpacks (m || idx' || tag') from bytes produced by packPayload.
+     * Unpacks (timestamp || groupId || m || idx' || tag') from bytes produced by packPayload.
      * Returns null if malformed.
      */
     public static Payload unpackPayload(byte[] data) {
-        if (data == null || data.length < Integer.BYTES * 2) {
+        if (data == null || data.length < Long.BYTES + Integer.BYTES * 3) {
             return null;
         }
         ByteBuffer buffer = ByteBuffer.wrap(data);
+        long timestamp = buffer.getLong();
         int nextIndex = buffer.getInt();
         int tagLength = buffer.getInt();
-        if (tagLength < 0 || tagLength > buffer.remaining()) {
+        if (tagLength < 0 || tagLength > buffer.remaining() - Integer.BYTES) {
             return null;
         }
         byte[] nextTag = new byte[tagLength];
         buffer.get(nextTag);
+        int groupLength = buffer.getInt();
+        if (groupLength < 0 || groupLength > buffer.remaining()) {
+            return null;
+        }
+        byte[] groupBytes = new byte[groupLength];
+        buffer.get(groupBytes);
         byte[] message = new byte[buffer.remaining()];
         buffer.get(message);
-        return new Payload(message, nextIndex, nextTag);
+        return new Payload(timestamp, new String(groupBytes, StandardCharsets.UTF_8), message, nextIndex, nextTag);
     }
 
-    public record Payload(byte[] message, int nextIndex, byte[] nextTag) {
+    public record Payload(long timestamp, String groupId, byte[] message, int nextIndex, byte[] nextTag) {
     }
 }

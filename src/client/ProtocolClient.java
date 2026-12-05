@@ -4,13 +4,34 @@ import shared.BulletinBoard;
 
 import java.nio.charset.StandardCharsets;
 import java.rmi.RemoteException;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import javax.crypto.SecretKey;
 
 /**
  * Implements the client-side send_AB(m) and receive_AB() protocols from Figure 2.
  */
 public class ProtocolClient {
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private final BulletinBoard board;
+
+    public record ReceivedMessage(byte[] content, long timestamp, String groupId) {
+        public String text() {
+            return new String(content, StandardCharsets.UTF_8);
+        }
+
+        public boolean isGroupMessage() {
+            return groupId != null && !groupId.isEmpty();
+        }
+
+        public String formattedTime() {
+            return Instant.ofEpochMilli(timestamp)
+                    .atZone(ZoneId.systemDefault())
+                    .format(TIME_FORMAT);
+        }
+    }
 
     public ProtocolClient(BulletinBoard board) {
         this.board = board;
@@ -26,16 +47,21 @@ public class ProtocolClient {
      *   K_AB := KDF(K_AB)
      */
     public void send(ChannelState state, String message) throws RemoteException {
-        send(state, message.getBytes(StandardCharsets.UTF_8));
+        send(state, message, "");
     }
 
-    public void send(ChannelState state, byte[] message) throws RemoteException {
+    public void send(ChannelState state, String message, String groupId) throws RemoteException {
+        send(state, message.getBytes(StandardCharsets.UTF_8), groupId);
+    }
+
+    public void send(ChannelState state, byte[] message, String groupId) throws RemoteException {
         int boardSize = board.getBoardSize();
 
         int nextIndex = CryptoUtils.randomIndex(boardSize);
         byte[] nextTag = CryptoUtils.randomTag();
 
-        byte[] payload = CryptoUtils.packPayload(message, nextIndex, nextTag);
+        long timestamp = System.currentTimeMillis();
+        byte[] payload = CryptoUtils.packPayload(message, nextIndex, nextTag, timestamp, groupId);
         byte[] ciphertext = CryptoUtils.encrypt(state.getKey(), payload);
         byte[] hashedTag = CryptoUtils.hash(state.getTag());
 
@@ -54,12 +80,7 @@ public class ProtocolClient {
      *        return m
      *   else return null
      */
-    public String receiveString(ChannelState state) throws RemoteException {
-        byte[] message = receive(state);
-        return message == null ? null : new String(message, StandardCharsets.UTF_8);
-    }
-
-    public byte[] receive(ChannelState state) throws RemoteException {
+    public ReceivedMessage receive(ChannelState state) throws RemoteException {
         byte[] ciphertext = board.get(state.getIndex(), state.getTag());
         if (ciphertext == null) {
             return null;
@@ -77,6 +98,6 @@ public class ProtocolClient {
 
         SecretKey nextKey = CryptoUtils.kdf(state.getKey());
         state.advance(nextKey, payload.nextIndex(), payload.nextTag());
-        return payload.message();
+        return new ReceivedMessage(payload.message(), payload.timestamp(), payload.groupId());
     }
 }

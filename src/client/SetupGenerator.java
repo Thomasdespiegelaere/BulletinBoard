@@ -7,7 +7,7 @@ import java.nio.file.Path;
 public class SetupGenerator {
     public static void main(String[] args) throws Exception {
         int numClients = 20;
-        int boardSize = 100;
+        int boardSize = args.length > 0 ? Integer.parseInt(args[0]) : 300;
         Path outputFile = Path.of("src/client/channels.csv");
 
         try (BufferedWriter writer = Files.newBufferedWriter(outputFile)) {
