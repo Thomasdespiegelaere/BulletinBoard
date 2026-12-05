@@ -9,6 +9,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * CLI entry point for a bulletin-board client (Interactive chat or Auto mode).
@@ -230,9 +231,10 @@ public class ClientMain {
         System.out.println("--- Chat with " + name + " (type '/back' to return, '/history' to reprint) ---");
         printHistory(chatHistory);
 
+        AtomicBoolean running = new AtomicBoolean(true);
         ScheduledExecutorService poller = createPoller("chat-poller-" + name);
         poller.scheduleWithFixedDelay(
-                () -> pollMember(name, contact.receiveChannel(), "", prompt, directHistory, groupHistory, client),
+                () -> pollMember(name, contact.receiveChannel(), "", prompt, directHistory, groupHistory, client, running),
                 0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS
         );
 
@@ -266,7 +268,7 @@ public class ClientMain {
                 System.out.println(entry.formatted());
             }
         } finally {
-            poller.shutdownNow();
+            stopPoller(poller, running);
         }
     }
 
@@ -286,11 +288,15 @@ public class ClientMain {
                 + " (type '/back' to return, '/history' to reprint) ---");
         printHistory(chatHistory);
 
+        AtomicBoolean running = new AtomicBoolean(true);
         ScheduledExecutorService poller = createPoller("group-poller-" + group.name());
         poller.scheduleWithFixedDelay(() -> {
             for (String member : group.members()) {
+                if (!running.get()) {
+                    break;
+                }
                 pollMember(member, channels.get(member).receiveChannel(), group.groupId(),
-                        prompt, directHistory, groupHistory, client);
+                        prompt, directHistory, groupHistory, client, running);
             }
         }, 0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
 
@@ -322,7 +328,7 @@ public class ClientMain {
                 System.out.println(entry.formatted());
             }
         } finally {
-            poller.shutdownNow();
+            stopPoller(poller, running);
         }
     }
 
@@ -338,10 +344,11 @@ public class ClientMain {
             String prompt,
             Map<String, List<ChatEntry>> directHistory,
             Map<String, List<ChatEntry>> groupHistory,
-            ProtocolClient client) {
+            ProtocolClient client,
+            AtomicBoolean running) {
         try {
             ProtocolClient.ReceivedMessage msg;
-            while ((msg = client.receive(receiveChannel)) != null) {
+            while (running.get() && (msg = client.receive(receiveChannel)) != null) {
                 ChatEntry entry = new ChatEntry(fromContact, msg.text(), msg.timestamp());
                 String msgGroupId = msg.groupId() == null ? "" : msg.groupId();
 
@@ -352,7 +359,7 @@ public class ClientMain {
                             .add(entry);
                 }
 
-                if (msgGroupId.equals(activeGroupId)) {
+                if (running.get() && msgGroupId.equals(activeGroupId)) {
                     System.out.println("\r" + entry.formatted());
                     System.out.print(prompt);
                     System.out.flush();
@@ -369,6 +376,18 @@ public class ClientMain {
             t.setDaemon(true);
             return t;
         });
+    }
+
+    private static void stopPoller(ScheduledExecutorService poller, AtomicBoolean running) {
+        running.set(false);
+        poller.shutdown();
+        try {
+            if (!poller.awaitTermination(5, TimeUnit.SECONDS)) {
+                poller.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void printHistory(List<ChatEntry> chatHistory) {
