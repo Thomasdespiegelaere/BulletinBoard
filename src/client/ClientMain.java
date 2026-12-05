@@ -4,8 +4,6 @@ import shared.BulletinBoard;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.rmi.registry.LocateRegistry;
-import java.rmi.registry.Registry;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -14,14 +12,13 @@ import java.util.concurrent.*;
 
 /**
  * CLI entry point for a bulletin-board client (Interactive chat or Auto mode).
- * Usage: java -cp out client.ClientMain [Interactive|Auto] [id] [host] [port] [mixNodes]
+ * Usage: java -cp out client.ClientMain <Interactive|Auto> <id> <host|serversCsv> <port> <mixNodes>
  */
 public class ClientMain {
     private static final String DEFAULT_HOST = "localhost";
     private static final int DEFAULT_PORT = 1099;
     private static final String DEFAULT_MODE = "Interactive";
     private static final String DEFAULT_ID = "client-1";
-    private static final String SERVICE_NAME = "BulletinBoard";
     private static final long POLL_INTERVAL_MS = 1500;
     private static final DateTimeFormatter CHAT_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -46,14 +43,14 @@ public class ClientMain {
 
         String serversCsv = host.contains(":") ? host : (host + ":" + port);
 
-        BulletinBoard board;
-        if (!mixNodes.isBlank()) {
-            board = new MixBulletinBoardProxy(serversCsv, mixNodes);
-            System.out.println("Routing traffic to partitions [" + serversCsv + "] through mix network: " + mixNodes);
-        } else {
-            Registry registry = LocateRegistry.getRegistry(host, port);
-            board = (BulletinBoard) registry.lookup(SERVICE_NAME);
+        if (mixNodes.isBlank()) {
+            System.err.println("Error: mixNodes argument is required. Direct connections without a mix network are disabled.");
+            System.err.println("Usage: java -cp out client.ClientMain <Interactive|Auto> <id> <host|serversCsv> <port> <mixNodes>");
+            System.exit(1);
         }
+
+        BulletinBoard board = new MixBulletinBoardProxy(serversCsv, mixNodes);
+        System.out.println("Routing traffic to partitions [" + serversCsv + "] through mix network: " + mixNodes);
         ProtocolClient client = new ProtocolClient(board);
 
         if (Objects.equals(mode, "Interactive"))
