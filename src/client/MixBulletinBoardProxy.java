@@ -59,9 +59,8 @@ public class MixBulletinBoardProxy implements BulletinBoard {
             int port = Integer.parseInt(hostPort[1]);
             try {
                 Registry serverReg = LocateRegistry.getRegistry(host, port);
-                BulletinBoard boardStub = (BulletinBoard) serverReg.lookup(BOARD_SERVICE_NAME);
                 EncryptedBulletinBoard encStub = (EncryptedBulletinBoard) serverReg.lookup(BOARD_SERVICE_NAME);
-                int size = boardStub.getBoardSize();
+                int size = encStub.getBoardSize();
                 PublicKey pubKey = OnionCrypto.decodePublicKey(encStub.getPublicKey());
                 partitions.add(new ServerPartition(host, port, offset, size, pubKey));
                 offset += size;

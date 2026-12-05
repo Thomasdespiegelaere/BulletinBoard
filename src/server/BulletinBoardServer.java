@@ -1,6 +1,5 @@
 package server;
 
-import shared.BulletinBoard;
 import shared.EncryptedBulletinBoard;
 import shared.OnionCrypto;
 
@@ -22,7 +21,7 @@ import java.util.List;
  * The server is "honest but curious": it stores opaque encrypted payloads
  * indexed by hashed tags and cannot link reads/writes to users or read contents.
  */
-public class BulletinBoardServer extends UnicastRemoteObject implements BulletinBoard, EncryptedBulletinBoard {
+public class BulletinBoardServer extends UnicastRemoteObject implements EncryptedBulletinBoard {
     private static final String HASH_ALGORITHM = "SHA-256";
 
     private final int boardSize;
@@ -56,8 +55,7 @@ public class BulletinBoardServer extends UnicastRemoteObject implements Bulletin
         }
     }
 
-    @Override
-    public void add(int index, byte[] value, byte[] hashedTag) throws RemoteException {
+    private void add(int index, byte[] value, byte[] hashedTag) {
         if (value == null || hashedTag == null) {
             throw new IllegalArgumentException("Value and hashedTag must not be null");
         }
@@ -79,8 +77,7 @@ public class BulletinBoardServer extends UnicastRemoteObject implements Bulletin
         }
     }
 
-    @Override
-    public byte[] get(int index, byte[] tagPreimage) throws RemoteException {
+    private byte[] get(int index, byte[] tagPreimage) {
         if (tagPreimage == null) {
             return null;
         }

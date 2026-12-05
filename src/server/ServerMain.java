@@ -1,6 +1,6 @@
 package server;
 
-import shared.BulletinBoard;
+import shared.EncryptedBulletinBoard;
 
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
@@ -18,7 +18,7 @@ public class ServerMain {
         int boardSize = args.length > 1 ? Integer.parseInt(args[1]) : DEFAULT_BOARD_SIZE;
 
         Registry registry = LocateRegistry.createRegistry(port);
-        BulletinBoard board = new BulletinBoardServer(boardSize);
+        EncryptedBulletinBoard board = new BulletinBoardServer(boardSize);
         registry.rebind(SERVICE_NAME, board);
 
         System.out.printf("BulletinBoard RMI server started on port %d (boardSize=%d, service=%s)%n",
