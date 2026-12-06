@@ -80,6 +80,88 @@ Or launch an interactive client connected to all 3 partitions through the mix ne
 
 ``docker compose run --rm manual-client``
 
+## Kubernetes setup (kind)
+
+Met deze handleiding kun je de volledige opstelling (**3 Bulletin Board partities**, **3 Poisson mix-nodes**, **20 automated clients** en **interactieve manual clients**) opstarten met **kind**.
+
+Open een terminal in de rootmap van deze repo (`BulletinBoard/`).
+
+### Stap 1: Maak het kind-cluster aan (eenmalig)
+Maakt een cluster aan met 1 control-plane en 2 worker nodes (zie `kind-config.yaml`):
+```bash
+kind create cluster --name bulletinboard --config kind-config.yaml
+```
+Controleer of alle 3 nodes `Ready` zijn:
+```bash
+kubectl get nodes
+```
+
+### Stap 2: Bouw het Docker-image en laad het in kind
+*(Herhaal deze 2 commando's telkens wanneer je Java-code aanpast.)*
+```bash
+docker build -t bulletinboard:latest .
+kind load docker-image bulletinboard:latest --name bulletinboard
+```
+
+### Stap 3: Laad `src/client/channels.csv` in als Kubernetes ConfigMap
+```bash
+kubectl create configmap channels-csv --from-file=channels.csv=src/client/channels.csv --dry-run=client -o yaml | kubectl apply -f -
+```
+
+### Stap 4: Rol alle servers, mix-nodes en 20 automated clients uit
+```bash
+kubectl apply -f k8s/
+```
+
+### Stap 5: Controleer het cluster en bekijk de logs
+Bekijk alle 26 pods en op welke worker-nodes ze draaien (wacht even tot alle `client-*` van `Init:0/1` naar `Running` springen):
+```bash
+kubectl get pods -o wide
+```
+
+Volg live de logs van alle 3 partitie-servers tegelijk:
+```bash
+kubectl logs -l role=bb-server -f --prefix
+```
+
+Volg live de logs van alle 3 mix-nodes tegelijk:
+```bash
+kubectl logs -l role=mix-node -f --prefix
+```
+
+Bekijk de logs van één automated client (bv. `client-0` komt overeen met `client-1` in `channels.csv`):
+```bash
+kubectl logs -f client-0
+```
+
+### Stap 6: Start interactieve manual clients (voor demo / testen)
+Open 2 (of 3 voor group chat) aparte terminals en geef elke manual client een unieke pod-naam (`manual-alice`, `manual-bob`, `manual-charlie`):
+
+Terminal 1 (Alice):
+```bash
+kubectl run manual-alice --rm -it --restart=Never --image=bulletinboard:latest --image-pull-policy=Never -- java -Xmx128m -cp out client.ClientMain Interactive alice "server-1:1099,server-2:1099,server-3:1099" 1099 "mix-1:1101,mix-2:1102,mix-3:1103"
+```
+
+Terminal 2 (Bob):
+```bash
+kubectl run manual-bob --rm -it --restart=Never --image=bulletinboard:latest --image-pull-policy=Never -- java -Xmx128m -cp out client.ClientMain Interactive bob "server-1:1099,server-2:1099,server-3:1099" 1099 "mix-1:1101,mix-2:1102,mix-3:1103"
+```
+
+In de CLI kun je nu testen met `new`, `join`, `chat`, `group new`, `group join`, `group chat` en afsluiten met `quit` (de tijdelijke pod wordt door `--rm` automatisch opgeruimd).
+
+### Stap 7: Opruimen
+Enkel de applicatie stoppen (het kind-cluster blijft actief voor snelle herstart):
+```bash
+kubectl delete -f k8s/
+```
+
+Het volledige kind-cluster verwijderen:
+```bash
+kind delete cluster --name bulletinboard
+```
+
+> **Tip na code-aanpassingen:** Voer opnieuw Stap 2 uit en herstart daarna de applicatie met `kubectl delete -f k8s/` gevolgd door `kubectl apply -f k8s/`.
+
 ## ideeën
 - Twee id's en tags doorsturen per bericht om zo een gedropped bericht
   op te vangen zodat je het volgende kan opvragen

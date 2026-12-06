@@ -1,0 +1,99 @@
+# =============================================================================
+# 20 Geautomatiseerde Clients via één StatefulSet (client-0 .. client-19)
+#
+# - Elke pod krijgt via de Kubernetes Downward API zijn eigen POD_NAME
+#   (client-0 t.e.m. client-19) en mapt dat naar client-1 t.e.m. client-20
+#   zodat het exact overeenkomt met src/client/channels.csv.
+# - De initContainer wacht eerst tot alle 3 partitie-servers en alle 3
+#   mix-nodes bereikbaar zijn voordat ClientMain start.
+# - channels.csv wordt gemount vanuit de ConfigMap 'channels-csv'.
+# =============================================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: client-headless
+  labels:
+    app: auto-client
+    role: auto-client
+spec:
+  clusterIP: None
+  selector:
+    app: auto-client
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: client
+  labels:
+    app: auto-client
+    role: auto-client
+spec:
+  serviceName: client-headless
+  replicas: 20
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: auto-client
+  template:
+    metadata:
+      labels:
+        app: auto-client
+        role: auto-client
+    spec:
+      initContainers:
+        - name: wait-for-dependencies
+          image: bulletinboard:latest
+          imagePullPolicy: Never
+          command:
+            - bash
+            - -c
+            - |
+              for target in server-1:1099 server-2:1099 server-3:1099 mix-1:1101 mix-2:1102 mix-3:1103; do
+                host="${target%:*}"
+                port="${target#*:}"
+                echo "Waiting for $host:$port..."
+                until (exec 3<>/dev/tcp/$host/$port) 2>/dev/null; do
+                  sleep 1
+                done
+              done
+              sleep 2
+              echo "All servers and mix nodes are ready!"
+      containers:
+        - name: client
+          image: bulletinboard:latest
+          imagePullPolicy: Never
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: BB_HOST
+              value: "server-1:1099,server-2:1099,server-3:1099"
+            - name: BB_PORT
+              value: "1099"
+            - name: MIX_NODES
+              value: "mix-1:1101,mix-2:1102,mix-3:1103"
+          command:
+            - sh
+            - -c
+            - |
+              ORDINAL=${POD_NAME##*-}
+              CLIENT_ID="client-$((ORDINAL + 1))"
+              echo "Starting automated client: $CLIENT_ID (pod=$POD_NAME)"
+              exec java -Xmx128m -cp out client.ClientMain Auto "$CLIENT_ID" "$BB_HOST" "$BB_PORT" "$MIX_NODES"
+          volumeMounts:
+            - name: channels-volume
+              mountPath: /app/src/client/channels.csv
+              subPath: channels.csv
+              readOnly: true
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "20m"
+            limits:
+              memory: "256Mi"
+      volumes:
+        - name: channels-volume
+          configMap:
+            name: channels-csv
