@@ -1,0 +1,221 @@
+# =============================================================================
+# Poisson Mix Network Nodes (mix-1, mix-2, mix-3)
+# Elke mix-node heeft een eigen ClusterIP Service voor zowel de RMI registry-
+# poort (1101/1102/1103) als de vaste RMI object-poort (1201/1202/1203).
+# =============================================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: mix-1
+  labels:
+    app: mix-1
+    role: mix-node
+spec:
+  type: ClusterIP
+  selector:
+    app: mix-1
+  ports:
+    - name: rmi-registry
+      port: 1101
+      targetPort: 1101
+    - name: rmi-object
+      port: 1201
+      targetPort: 1201
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mix-1
+  labels:
+    app: mix-1
+    role: mix-node
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mix-1
+  template:
+    metadata:
+      labels:
+        app: mix-1
+        role: mix-node
+    spec:
+      containers:
+        - name: mix
+          image: bulletinboard:latest
+          imagePullPolicy: Never
+          command:
+            - java
+            - -Xmx256m
+            - -Djava.rmi.server.hostname=mix-1
+            - -cp
+            - out
+            - mix.MixMain
+            - mix-1
+            - "1101"
+            - "200"
+            - "1201"
+          ports:
+            - containerPort: 1101
+            - containerPort: 1201
+          readinessProbe:
+            tcpSocket:
+              port: 1101
+            initialDelaySeconds: 2
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket:
+              port: 1101
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "25m"
+            limits:
+              memory: "384Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mix-2
+  labels:
+    app: mix-2
+    role: mix-node
+spec:
+  type: ClusterIP
+  selector:
+    app: mix-2
+  ports:
+    - name: rmi-registry
+      port: 1102
+      targetPort: 1102
+    - name: rmi-object
+      port: 1202
+      targetPort: 1202
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mix-2
+  labels:
+    app: mix-2
+    role: mix-node
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mix-2
+  template:
+    metadata:
+      labels:
+        app: mix-2
+        role: mix-node
+    spec:
+      containers:
+        - name: mix
+          image: bulletinboard:latest
+          imagePullPolicy: Never
+          command:
+            - java
+            - -Xmx256m
+            - -Djava.rmi.server.hostname=mix-2
+            - -cp
+            - out
+            - mix.MixMain
+            - mix-2
+            - "1102"
+            - "200"
+            - "1202"
+          ports:
+            - containerPort: 1102
+            - containerPort: 1202
+          readinessProbe:
+            tcpSocket:
+              port: 1102
+            initialDelaySeconds: 2
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket:
+              port: 1102
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "25m"
+            limits:
+              memory: "384Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mix-3
+  labels:
+    app: mix-3
+    role: mix-node
+spec:
+  type: ClusterIP
+  selector:
+    app: mix-3
+  ports:
+    - name: rmi-registry
+      port: 1103
+      targetPort: 1103
+    - name: rmi-object
+      port: 1203
+      targetPort: 1203
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mix-3
+  labels:
+    app: mix-3
+    role: mix-node
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mix-3
+  template:
+    metadata:
+      labels:
+        app: mix-3
+        role: mix-node
+    spec:
+      containers:
+        - name: mix
+          image: bulletinboard:latest
+          imagePullPolicy: Never
+          command:
+            - java
+            - -Xmx256m
+            - -Djava.rmi.server.hostname=mix-3
+            - -cp
+            - out
+            - mix.MixMain
+            - mix-3
+            - "1103"
+            - "200"
+            - "1203"
+          ports:
+            - containerPort: 1103
+            - containerPort: 1203
+          readinessProbe:
+            tcpSocket:
+              port: 1103
+            initialDelaySeconds: 2
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket:
+              port: 1103
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "25m"
+            limits:
+              memory: "384Mi"

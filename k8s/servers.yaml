@@ -1,0 +1,218 @@
+# =============================================================================
+# Bulletin Board Partition Servers (3 partities, elk 100 cellen -> 300 totaal)
+# Elke server krijgt een eigen ClusterIP Service met vaste RMI registry-poort
+# (1099) en vaste RMI object-poort (1200).
+# =============================================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: server-1
+  labels:
+    app: server-1
+    role: bb-server
+spec:
+  type: ClusterIP
+  selector:
+    app: server-1
+  ports:
+    - name: rmi-registry
+      port: 1099
+      targetPort: 1099
+    - name: rmi-object
+      port: 1200
+      targetPort: 1200
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server-1
+  labels:
+    app: server-1
+    role: bb-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: server-1
+  template:
+    metadata:
+      labels:
+        app: server-1
+        role: bb-server
+    spec:
+      containers:
+        - name: server
+          image: bulletinboard:latest
+          imagePullPolicy: Never
+          command:
+            - java
+            - -Xmx256m
+            - -Djava.rmi.server.hostname=server-1
+            - -cp
+            - out
+            - server.ServerMain
+            - "1099"
+            - "100"
+            - "1200"
+          ports:
+            - containerPort: 1099
+            - containerPort: 1200
+          readinessProbe:
+            tcpSocket:
+              port: 1099
+            initialDelaySeconds: 2
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket:
+              port: 1099
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "25m"
+            limits:
+              memory: "384Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: server-2
+  labels:
+    app: server-2
+    role: bb-server
+spec:
+  type: ClusterIP
+  selector:
+    app: server-2
+  ports:
+    - name: rmi-registry
+      port: 1099
+      targetPort: 1099
+    - name: rmi-object
+      port: 1200
+      targetPort: 1200
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server-2
+  labels:
+    app: server-2
+    role: bb-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: server-2
+  template:
+    metadata:
+      labels:
+        app: server-2
+        role: bb-server
+    spec:
+      containers:
+        - name: server
+          image: bulletinboard:latest
+          imagePullPolicy: Never
+          command:
+            - java
+            - -Xmx256m
+            - -Djava.rmi.server.hostname=server-2
+            - -cp
+            - out
+            - server.ServerMain
+            - "1099"
+            - "100"
+            - "1200"
+          ports:
+            - containerPort: 1099
+            - containerPort: 1200
+          readinessProbe:
+            tcpSocket:
+              port: 1099
+            initialDelaySeconds: 2
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket:
+              port: 1099
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "25m"
+            limits:
+              memory: "384Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: server-3
+  labels:
+    app: server-3
+    role: bb-server
+spec:
+  type: ClusterIP
+  selector:
+    app: server-3
+  ports:
+    - name: rmi-registry
+      port: 1099
+      targetPort: 1099
+    - name: rmi-object
+      port: 1200
+      targetPort: 1200
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server-3
+  labels:
+    app: server-3
+    role: bb-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: server-3
+  template:
+    metadata:
+      labels:
+        app: server-3
+        role: bb-server
+    spec:
+      containers:
+        - name: server
+          image: bulletinboard:latest
+          imagePullPolicy: Never
+          command:
+            - java
+            - -Xmx256m
+            - -Djava.rmi.server.hostname=server-3
+            - -cp
+            - out
+            - server.ServerMain
+            - "1099"
+            - "100"
+            - "1200"
+          ports:
+            - containerPort: 1099
+            - containerPort: 1200
+          readinessProbe:
+            tcpSocket:
+              port: 1099
+            initialDelaySeconds: 2
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket:
+              port: 1099
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "25m"
+            limits:
+              memory: "384Mi"

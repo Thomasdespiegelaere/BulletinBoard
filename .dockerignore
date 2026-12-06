@@ -7,4 +7,6 @@ README.md
 Dockerfile
 docker-compose.yml
 .dockerignore
+kind-config.yaml
+k8s
 src/client/channels.csv

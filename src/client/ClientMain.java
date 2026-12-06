@@ -4,24 +4,22 @@ import shared.BulletinBoard;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.rmi.registry.LocateRegistry;
-import java.rmi.registry.Registry;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * CLI entry point for a bulletin-board client (Interactive chat or Auto mode).
- * Usage: java -cp out client.ClientMain [Interactive|Auto] [id] [host] [port] [mixNodes]
+ * Usage: java -cp out client.ClientMain <Interactive|Auto> <id> <host|serversCsv> <port> <mixNodes>
  */
 public class ClientMain {
     private static final String DEFAULT_HOST = "localhost";
     private static final int DEFAULT_PORT = 1099;
     private static final String DEFAULT_MODE = "Interactive";
     private static final String DEFAULT_ID = "client-1";
-    private static final String SERVICE_NAME = "BulletinBoard";
     private static final long POLL_INTERVAL_MS = 1500;
     private static final DateTimeFormatter CHAT_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -46,14 +44,14 @@ public class ClientMain {
 
         String serversCsv = host.contains(":") ? host : (host + ":" + port);
 
-        BulletinBoard board;
-        if (!mixNodes.isBlank()) {
-            board = new MixBulletinBoardProxy(serversCsv, mixNodes);
-            System.out.println("Routing traffic to partitions [" + serversCsv + "] through mix network: " + mixNodes);
-        } else {
-            Registry registry = LocateRegistry.getRegistry(host, port);
-            board = (BulletinBoard) registry.lookup(SERVICE_NAME);
+        if (mixNodes.isBlank()) {
+            System.err.println("Error: mixNodes argument is required. Direct connections without a mix network are disabled.");
+            System.err.println("Usage: java -cp out client.ClientMain <Interactive|Auto> <id> <host|serversCsv> <port> <mixNodes>");
+            System.exit(1);
         }
+
+        BulletinBoard board = new MixBulletinBoardProxy(serversCsv, mixNodes);
+        System.out.println("Routing traffic to partitions [" + serversCsv + "] through mix network: " + mixNodes);
         ProtocolClient client = new ProtocolClient(board);
 
         if (Objects.equals(mode, "Interactive"))
@@ -233,9 +231,10 @@ public class ClientMain {
         System.out.println("--- Chat with " + name + " (type '/back' to return, '/history' to reprint) ---");
         printHistory(chatHistory);
 
+        AtomicBoolean running = new AtomicBoolean(true);
         ScheduledExecutorService poller = createPoller("chat-poller-" + name);
         poller.scheduleWithFixedDelay(
-                () -> pollMember(name, contact.receiveChannel(), "", prompt, directHistory, groupHistory, client),
+                () -> pollMember(name, contact.receiveChannel(), "", prompt, directHistory, groupHistory, client, running),
                 0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS
         );
 
@@ -269,7 +268,7 @@ public class ClientMain {
                 System.out.println(entry.formatted());
             }
         } finally {
-            poller.shutdownNow();
+            stopPoller(poller, running);
         }
     }
 
@@ -289,11 +288,15 @@ public class ClientMain {
                 + " (type '/back' to return, '/history' to reprint) ---");
         printHistory(chatHistory);
 
+        AtomicBoolean running = new AtomicBoolean(true);
         ScheduledExecutorService poller = createPoller("group-poller-" + group.name());
         poller.scheduleWithFixedDelay(() -> {
             for (String member : group.members()) {
+                if (!running.get()) {
+                    break;
+                }
                 pollMember(member, channels.get(member).receiveChannel(), group.groupId(),
-                        prompt, directHistory, groupHistory, client);
+                        prompt, directHistory, groupHistory, client, running);
             }
         }, 0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
 
@@ -325,7 +328,7 @@ public class ClientMain {
                 System.out.println(entry.formatted());
             }
         } finally {
-            poller.shutdownNow();
+            stopPoller(poller, running);
         }
     }
 
@@ -341,10 +344,11 @@ public class ClientMain {
             String prompt,
             Map<String, List<ChatEntry>> directHistory,
             Map<String, List<ChatEntry>> groupHistory,
-            ProtocolClient client) {
+            ProtocolClient client,
+            AtomicBoolean running) {
         try {
             ProtocolClient.ReceivedMessage msg;
-            while ((msg = client.receive(receiveChannel)) != null) {
+            while (running.get() && (msg = client.receive(receiveChannel)) != null) {
                 ChatEntry entry = new ChatEntry(fromContact, msg.text(), msg.timestamp());
                 String msgGroupId = msg.groupId() == null ? "" : msg.groupId();
 
@@ -355,7 +359,7 @@ public class ClientMain {
                             .add(entry);
                 }
 
-                if (msgGroupId.equals(activeGroupId)) {
+                if (running.get() && msgGroupId.equals(activeGroupId)) {
                     System.out.println("\r" + entry.formatted());
                     System.out.print(prompt);
                     System.out.flush();
@@ -374,6 +378,18 @@ public class ClientMain {
         });
     }
 
+    private static void stopPoller(ScheduledExecutorService poller, AtomicBoolean running) {
+        running.set(false);
+        poller.shutdown();
+        try {
+            if (!poller.awaitTermination(5, TimeUnit.SECONDS)) {
+                poller.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private static void printHistory(List<ChatEntry> chatHistory) {
         List<ChatEntry> snapshot;
         synchronized (chatHistory) {
@@ -386,7 +402,7 @@ public class ClientMain {
     }
 
     private static void runAuto(String id, BulletinBoard board, ProtocolClient client) throws Exception {
-        Dictionary<String, ContactChannels> channels = new Hashtable<>();
+        Dictionary<String, ContactChannels> channels;
         channels = loadContacts(id, Path.of("src/client/channels.csv"));
         List<String> contacts = Collections.list(channels.keys());
         Random rnd = new Random();

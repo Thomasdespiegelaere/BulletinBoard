@@ -20,4 +20,9 @@ public interface EncryptedBulletinBoard extends Remote {
      * Returns the bulletin board server's X.509-encoded RSA public key.
      */
     byte[] getPublicKey() throws RemoteException;
+
+    /**
+     * Returns the number of cells n hosted by this bulletin board partition.
+     */
+    int getBoardSize() throws RemoteException;
 }
