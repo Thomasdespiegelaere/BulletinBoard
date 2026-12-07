@@ -26,6 +26,7 @@ import java.util.HexFormat;
 public final class CryptoUtils {
     public static final int KEY_BITS = 256;
     public static final int TAG_BYTES = 32;
+    public static final int FIXED_PAYLOAD_BYTES = 1024;
     private static final int GCM_IV_BYTES = 12;
     private static final int GCM_TAG_BITS = 128;
 
@@ -156,47 +157,66 @@ public final class CryptoUtils {
     }
 
     /**
-     * Unambiguously encodes (timestamp || groupId || m || idx' || tag') into a byte array.
-     * Format: [8-byte timestamp][4-byte idx'][4-byte tagLen][tag'][4-byte groupIdLen][groupId][message].
+     * Unambiguously encodes (timestamp || groupId || m || idx' || tag') into a fixed-size
+     * byte array of {@link #FIXED_PAYLOAD_BYTES} bytes, padded with cryptographically random bytes.
+     * Because the plaintext always has the exact same length, the resulting AES-GCM ciphertext
+     * stored on the bulletin board server is also constant-size and leaks no message length info.
+     *
+     * Format: [8B timestamp][4B idx'][4B tagLen][tag'][4B groupIdLen][groupId][4B msgLen][message][random padding].
      */
     public static byte[] packPayload(byte[] message, int nextIndex, byte[] nextTag, long timestamp, String groupId) {
         byte[] groupBytes = (groupId == null ? "" : groupId).getBytes(StandardCharsets.UTF_8);
-        ByteBuffer buffer = ByteBuffer.allocate(
-                Long.BYTES + Integer.BYTES * 3 + nextTag.length + groupBytes.length + message.length);
+        int headerAndDataSize = Long.BYTES + Integer.BYTES * 4 + nextTag.length + groupBytes.length + message.length;
+        if (headerAndDataSize > FIXED_PAYLOAD_BYTES) {
+            int maxMessageBytes = FIXED_PAYLOAD_BYTES - (headerAndDataSize - message.length);
+            throw new IllegalArgumentException(
+                    "Message too large for fixed payload size (" + message.length + " > " + maxMessageBytes + " bytes)");
+        }
+
+        byte[] padded = new byte[FIXED_PAYLOAD_BYTES];
+        RANDOM.nextBytes(padded);
+
+        ByteBuffer buffer = ByteBuffer.wrap(padded);
         buffer.putLong(timestamp);
         buffer.putInt(nextIndex);
         buffer.putInt(nextTag.length);
         buffer.put(nextTag);
         buffer.putInt(groupBytes.length);
         buffer.put(groupBytes);
+        buffer.putInt(message.length);
         buffer.put(message);
-        return buffer.array();
+        return padded;
     }
 
     /**
-     * Unpacks (timestamp || groupId || m || idx' || tag') from bytes produced by packPayload.
+     * Unpacks (timestamp || groupId || m || idx' || tag') from fixed-size padded bytes
+     * produced by {@link #packPayload}. Trailing random padding bytes are ignored.
      * Returns null if malformed.
      */
     public static Payload unpackPayload(byte[] data) {
-        if (data == null || data.length < Long.BYTES + Integer.BYTES * 3) {
+        if (data == null || data.length != FIXED_PAYLOAD_BYTES) {
             return null;
         }
         ByteBuffer buffer = ByteBuffer.wrap(data);
         long timestamp = buffer.getLong();
         int nextIndex = buffer.getInt();
         int tagLength = buffer.getInt();
-        if (tagLength < 0 || tagLength > buffer.remaining() - Integer.BYTES) {
+        if (tagLength < 0 || tagLength > buffer.remaining() - Integer.BYTES * 2) {
             return null;
         }
         byte[] nextTag = new byte[tagLength];
         buffer.get(nextTag);
         int groupLength = buffer.getInt();
-        if (groupLength < 0 || groupLength > buffer.remaining()) {
+        if (groupLength < 0 || groupLength > buffer.remaining() - Integer.BYTES) {
             return null;
         }
         byte[] groupBytes = new byte[groupLength];
         buffer.get(groupBytes);
-        byte[] message = new byte[buffer.remaining()];
+        int messageLength = buffer.getInt();
+        if (messageLength < 0 || messageLength > buffer.remaining()) {
+            return null;
+        }
+        byte[] message = new byte[messageLength];
         buffer.get(message);
         return new Payload(timestamp, new String(groupBytes, StandardCharsets.UTF_8), message, nextIndex, nextTag);
     }
