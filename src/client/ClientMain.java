@@ -262,7 +262,7 @@ public class ClientMain {
                 }
 
                 long sentAt = System.currentTimeMillis();
-                client.send(contact.sendChannel(), line);
+                client.send(contact.sendChannel(), line, "", sentAt);
                 ChatEntry entry = new ChatEntry("You", line, sentAt);
                 chatHistory.add(entry);
                 System.out.println(entry.formatted());
@@ -321,7 +321,7 @@ public class ClientMain {
 
                 long sentAt = System.currentTimeMillis();
                 for (String member : group.members()) {
-                    client.send(channels.get(member).sendChannel(), line, group.groupId());
+                    client.send(channels.get(member).sendChannel(), line, group.groupId(), sentAt);
                 }
                 ChatEntry entry = new ChatEntry("You", line, sentAt);
                 chatHistory.add(entry);

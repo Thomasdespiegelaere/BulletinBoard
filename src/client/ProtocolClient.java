@@ -47,20 +47,27 @@ public class ProtocolClient {
      *   K_AB := KDF(K_AB)
      */
     public void send(ChannelState state, String message) throws RemoteException {
-        send(state, message, "");
+        send(state, message, "", System.currentTimeMillis());
     }
 
     public void send(ChannelState state, String message, String groupId) throws RemoteException {
-        send(state, message.getBytes(StandardCharsets.UTF_8), groupId);
+        send(state, message, groupId, System.currentTimeMillis());
+    }
+
+    public void send(ChannelState state, String message, String groupId, long timestamp) throws RemoteException {
+        send(state, message.getBytes(StandardCharsets.UTF_8), groupId, timestamp);
     }
 
     public void send(ChannelState state, byte[] message, String groupId) throws RemoteException {
+        send(state, message, groupId, System.currentTimeMillis());
+    }
+
+    public void send(ChannelState state, byte[] message, String groupId, long timestamp) throws RemoteException {
         int boardSize = board.getBoardSize();
 
         int nextIndex = CryptoUtils.randomIndex(boardSize);
         byte[] nextTag = CryptoUtils.randomTag();
 
-        long timestamp = System.currentTimeMillis();
         byte[] payload = CryptoUtils.packPayload(message, nextIndex, nextTag, timestamp, groupId);
         byte[] ciphertext = CryptoUtils.encrypt(state.getKey(), payload);
         byte[] hashedTag = CryptoUtils.hash(state.getTag());
